@@ -1,0 +1,36 @@
+using System.Text.Json;
+
+namespace DeskFences.Services;
+
+/// <summary>Options that apply to every fence.</summary>
+public class Settings
+{
+    private static readonly string FilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeskFences", "settings.json");
+
+    public static Settings Current { get; } = Load();
+
+    public bool SingleClickOpen { get; set; } = true;
+    public bool FolderCursor { get; set; } = true;
+    public bool FolderAnimation { get; set; } = true;
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
+    }
+
+    private static Settings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+        }
+
+        return new Settings();
+    }
+}
