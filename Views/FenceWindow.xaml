@@ -33,7 +33,7 @@
     </Window.Resources>
 
     <views:SquircleBorder x:Name="Panel" Background="#66000000" BorderBrush="#40FFFFFF" BorderThickness="1"
-                          CornerRadius="14">
+                          CornerRadius="9.8">
         <DockPanel>
             <Grid x:Name="TitleBar" DockPanel.Dock="Top" Height="28" Background="#40000000"
                   MouseLeftButtonDown="TitleBar_MouseLeftButtonDown"
@@ -43,11 +43,11 @@
                            TextTrimming="CharacterEllipsis" Margin="54,0" />
                 <TextBox x:Name="TitleBox" Visibility="Collapsed" Margin="8,3,54,3" TextAlignment="Center"
                          KeyDown="TitleBox_KeyDown" LostKeyboardFocus="TitleBox_LostKeyboardFocus" />
-                <Button x:Name="PinButton" Style="{StaticResource TitleButton}" Width="22" Height="22" Margin="0,0,28,0"
+                <Button x:Name="PinButton" Style="{StaticResource TitleButton}" Width="22" Height="22" Margin="0,0,30,0"
                         HorizontalAlignment="Right" Focusable="False" Foreground="White"
                         Background="Transparent" BorderThickness="0" FontFamily="Segoe MDL2 Assets"
                         FontSize="11" Click="Pin_Click" />
-                <Button x:Name="CollapseButton" Style="{StaticResource TitleButton}" Width="22" Height="22" Margin="0,0,4,0"
+                <Button x:Name="CollapseButton" Style="{StaticResource TitleButton}" Width="22" Height="22" Margin="0,0,6,0"
                         HorizontalAlignment="Right" Focusable="False" Foreground="White"
                         Background="Transparent" BorderThickness="0" FontFamily="Segoe MDL2 Assets"
                         FontSize="10" Click="Collapse_Click" />
