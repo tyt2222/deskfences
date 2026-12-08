@@ -1,0 +1,33 @@
+name: release
+
+# A tag such as v1.2.0 builds and publishes that version.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        shell: pwsh
+        run: ./build-installer.ps1 -Version ($env:GITHUB_REF_NAME.TrimStart('v'))
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create $env:GITHUB_REF_NAME
+          dist/DeskFences-Instalar.exe dist/DeskFences-Setup.zip
+          --title "DeskFences $env:GITHUB_REF_NAME"
+          --notes "Baixe e abra o DeskFences-Instalar.exe."
