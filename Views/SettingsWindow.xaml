@@ -55,6 +55,24 @@
             </DockPanel>
         </TabItem>
 
+        <TabItem Header="Barra de tarefas">
+            <StackPanel Margin="14">
+                <TextBlock Text="Efeito do fundo (os ícones não mudam)" />
+                <ComboBox x:Name="TaskbarBox" Margin="0,2,0,6" SelectionChanged="Taskbar_Changed" />
+                <TextBlock x:Name="TaskbarHint" Foreground="Gray" TextWrapping="Wrap" Margin="0,0,0,14" />
+                <StackPanel x:Name="TaskbarColorPanel">
+                    <TextBlock Text="Cor" />
+                    <ComboBox x:Name="TaskbarColorBox" Margin="0,2,0,10" DisplayMemberPath="Name"
+                              SelectionChanged="Taskbar_ColorChanged" />
+                    <TextBlock x:Name="TaskbarStrengthText" />
+                    <Slider x:Name="TaskbarStrengthSlider" Minimum="0" Maximum="90" TickFrequency="5"
+                            IsSnapToTickEnabled="True" Margin="0,2,0,10" ValueChanged="Taskbar_StrengthChanged" />
+                </StackPanel>
+                <TextBlock Foreground="Gray" TextWrapping="Wrap"
+                           Text="Para isso um componente do DeskFences é carregado no Explorador do Windows. Ao sair do DeskFences, a barra volta ao normal. Não use junto com outro programa que estilize a barra." />
+            </StackPanel>
+        </TabItem>
+
         <TabItem Header="Backup e registros">
             <DockPanel Margin="10">
                 <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"

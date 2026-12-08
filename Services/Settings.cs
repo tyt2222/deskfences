@@ -14,6 +14,10 @@ public class Settings
     public bool FolderCursor { get; set; } = true;
     public bool FolderAnimation { get; set; } = true;
     public bool HideTrayIcon { get; set; }
+    public TaskbarEffect TaskbarEffect { get; set; }
+    public string TaskbarColor { get; set; } = "#000000";
+    /// <summary>How much of the colour covers the taskbar background, in percent.</summary>
+    public int TaskbarStrength { get; set; } = 40;
 
     public void Save()
     {

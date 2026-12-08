@@ -65,6 +65,7 @@ public partial class App : Application
         _manager = new FenceManager();
         _manager.Start();
         new IconGuard(_manager).Start();
+        TaskbarEffects.Apply();
 
         CreateTrayIcon();
         SingleInstance.Listen(this, _manager.ShowSettings);
@@ -170,7 +171,10 @@ public partial class App : Application
         _manager?.Save();
         // Null when this instance quit without starting the fences.
         if (_manager != null)
+        {
+            TaskbarEffects.Restore();
             CrashLog.SessionEnded();
+        }
         _tray?.Dispose();
         _mutex?.Dispose();
         base.OnExit(e);

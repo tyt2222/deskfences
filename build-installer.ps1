@@ -12,6 +12,8 @@ $temp = Join-Path $dist 'publish'
 $extra = @()
 if ($Version) { $extra += "-p:Version=$Version" }
 
+& "$PSScriptRoot\native\build.ps1"
+
 # Sem EnableCompressionInSingleFile: comprimido, o programa e descompactado na memoria e usa muito mais RAM.
 & $dotnet publish "$PSScriptRoot\DeskFences.csproj" -c Release -r win-x64 --self-contained `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `

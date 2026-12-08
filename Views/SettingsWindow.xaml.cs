@@ -24,6 +24,15 @@ public partial class SettingsWindow : Window
         SortBox.ItemsSource = new[] { "Nome", "Data (mais recentes primeiro)", "Tipo" };
         ColorBox.ItemsSource = FenceWindow.Colors.Select(c => new Choice(c.Name, c.Value)).ToList();
 
+        TaskbarBox.ItemsSource = new[]
+        {
+            "Normal (sem efeito)",
+            "Transparente",
+            "Colorido translúcido",
+            "Desfoque"
+        };
+        TaskbarColorBox.ItemsSource = FenceWindow.Colors.Select(c => new Choice(c.Name, c.Value)).ToList();
+
         // Fences may have been changed from their own menus meanwhile.
         Activated += (_, _) => Reload();
         Reload();
@@ -43,6 +52,11 @@ public partial class SettingsWindow : Window
         SingleClickBox.IsChecked = settings.SingleClickOpen;
         CursorBox.IsChecked = settings.FolderCursor;
         AnimationBox.IsChecked = settings.FolderAnimation;
+        TaskbarBox.SelectedIndex = (int)settings.TaskbarEffect;
+        TaskbarColorBox.SelectedItem =
+            TaskbarColorBox.Items.Cast<Choice>().FirstOrDefault(c => c.Value == settings.TaskbarColor);
+        TaskbarStrengthSlider.Value = settings.TaskbarStrength;
+        ShowTaskbarOptions();
 
         var selected = Selected;
         var fences = _manager.Fences.ToList();
@@ -91,6 +105,54 @@ public partial class SettingsWindow : Window
         settings.FolderCursor = CursorBox.IsChecked == true;
         settings.FolderAnimation = AnimationBox.IsChecked == true;
         settings.Save();
+    }
+
+    private void ShowTaskbarOptions()
+    {
+        var effect = Settings.Current.TaskbarEffect;
+        TaskbarHint.Text = effect switch
+        {
+            TaskbarEffect.Clear => "Sem fundo: aparece o papel de parede atrás dos ícones.",
+            TaskbarEffect.Tint => "Uma camada de cor transparente.",
+            TaskbarEffect.Blur => "O que está atrás da barra aparece desfocado, com um toque de cor.",
+            _ => "A barra do Windows fica como é."
+        };
+        TaskbarColorPanel.IsEnabled = effect is TaskbarEffect.Tint or TaskbarEffect.Blur;
+        TaskbarStrengthText.Text = $"Intensidade da cor: {Settings.Current.TaskbarStrength}%";
+    }
+
+    private void Taskbar_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || TaskbarBox.SelectedIndex < 0)
+            return;
+
+        Settings.Current.TaskbarEffect = (TaskbarEffect)TaskbarBox.SelectedIndex;
+        ApplyTaskbar();
+    }
+
+    private void Taskbar_ColorChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || TaskbarColorBox.SelectedItem is not Choice color)
+            return;
+
+        Settings.Current.TaskbarColor = color.Value;
+        ApplyTaskbar();
+    }
+
+    private void Taskbar_StrengthChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading)
+            return;
+
+        Settings.Current.TaskbarStrength = (int)TaskbarStrengthSlider.Value;
+        ApplyTaskbar();
+    }
+
+    private void ApplyTaskbar()
+    {
+        Settings.Current.Save();
+        TaskbarEffects.Apply();
+        ShowTaskbarOptions();
     }
 
     private void HideTray_Click(object sender, RoutedEventArgs e)
