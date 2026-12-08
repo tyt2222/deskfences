@@ -113,15 +113,16 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Grid Width="72">
-                            <!-- Star of a favourite folder, at the top right. -->
-                            <TextBlock Text="&#xE735;" FontFamily="Segoe MDL2 Assets" FontSize="13"
-                                       Foreground="#FFC83D" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                       Margin="0,2,3,0" Panel.ZIndex="1">
-                                <TextBlock.Effect>
-                                    <DropShadowEffect ShadowDepth="1" BlurRadius="3" Opacity="0.8" />
-                                </TextBlock.Effect>
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
+                            <!-- Star of a favourite folder, at the top right; the thick round stroke softens the tips. -->
+                            <Path Data="M6,0 L7.94,3.33 11.71,4.15 9.14,7.02 9.53,10.85 6,9.3 2.47,10.85 2.86,7.02 0.29,4.15 4.06,3.33 Z"
+                                  Fill="#FFC83D" Stroke="#FFC83D" StrokeThickness="2.4" StrokeLineJoin="Round"
+                                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0"
+                                  Panel.ZIndex="1">
+                                <Path.Effect>
+                                    <DropShadowEffect ShadowDepth="1" BlurRadius="3" Opacity="0.6" />
+                                </Path.Effect>
+                                <Path.Style>
+                                    <Style TargetType="Path">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsFavorite}" Value="True">
@@ -129,8 +130,8 @@
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                                </Path.Style>
+                            </Path>
                         <StackPanel>
                             <Grid x:Name="IconHost" Height="46" RenderTransformOrigin="0.5,0.5">
                                 <Image Source="{Binding Icon}" Width="{Binding IconSize}" Height="{Binding IconSize}" />
