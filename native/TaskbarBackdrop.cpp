@@ -23,6 +23,8 @@
 #include <windows.graphics.effects.h>
 #include <windows.graphics.effects.interop.h>
 
+#include <algorithm>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,7 +46,7 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 enum class Effect : DWORD { None = 0, Clear = 1, Tint = 2, Blur = 3 };
 
-enum Surface : DWORD { Taskbar = 1, Start = 2, TrayOverflow = 4, Notifications = 8 };
+enum Surface : DWORD { Taskbar = 1, Start = 2, TrayOverflow = 4, Notifications = 8, Search = 16 };
 
 // Layout shared with DeskFences (Services/TaskbarEffects.cs).
 struct Request
@@ -202,23 +204,33 @@ private:
     winrt::Windows::UI::Color m_tint;
 };
 
-// ---- Background elements, one list per XAML thread ----------------------------------------------
+// ---- Elements being changed, one list per XAML thread -------------------------------------------
+
+// One property of one element, replaced while the effect is on.
+struct Change
+{
+    wux::DependencyProperty property{nullptr};
+    wf::IInspectable original{nullptr};
+    wf::IInspectable value{nullptr};
+    int64_t watch = 0;
+};
+
+enum class Kind { Background, Hidden };
 
 struct Target
 {
     winrt::weak_ref<wux::FrameworkElement> element;
-    wux::DependencyProperty property{nullptr};  // null for elements that are just hidden
     Surface surface;
-    bool painted = false;
-    wf::IInspectable originalValue{nullptr};
-    double originalOpacity = 1;
-    wuxm::Brush brush{nullptr};
+    Kind kind;
+    wux::DependencyProperty fill{nullptr};     // Background: what paints the area
+    wux::DependencyProperty outline{nullptr};  // Background: the thin line around it, if any
+    std::vector<Change> changes;
     Request applied{};
 };
 
 struct ThreadState
 {
-    std::vector<Target> targets;
+    std::vector<std::shared_ptr<Target>> targets;
     wux::DispatcherTimer timer{nullptr};
 };
 
@@ -229,9 +241,20 @@ static ThreadState& State()
     return *state;
 }
 
-// The hover previews have a background with the same name, which is left alone.
-static bool IsTaskbarBackground(wux::DependencyObject current)
+static wux::FrameworkElement Parent(wux::DependencyObject const& element)
 {
+    auto parent = wuxm::VisualTreeHelper::GetParent(element);
+    return parent ? parent.try_as<wux::FrameworkElement>() : nullptr;
+}
+
+// Several elements share these names, so their surroundings tell them apart.
+static bool IsTheRightOne(Target const& target, wux::FrameworkElement const& element)
+{
+    if (target.surface != Taskbar)
+        return true;
+
+    // The hover previews have a background with the same name, which is left alone.
+    wux::DependencyObject current = element;
     for (int depth = 0; depth < 4; depth++)
     {
         current = wuxm::VisualTreeHelper::GetParent(current);
@@ -240,8 +263,8 @@ static bool IsTaskbarBackground(wux::DependencyObject current)
 
         if (winrt::get_class_name(current) == L"Taskbar.TaskbarBackground")
         {
-            auto element = current.try_as<wux::FrameworkElement>();
-            return element && element.Name() != L"HoverFlyoutBackgroundControl";
+            auto background = current.try_as<wux::FrameworkElement>();
+            return background && background.Name() != L"HoverFlyoutBackgroundControl";
         }
     }
     return false;
@@ -249,81 +272,162 @@ static bool IsTaskbarBackground(wux::DependencyObject current)
 
 static void Restore(Target& target, wux::FrameworkElement const& element)
 {
-    if (!target.painted)
-        return;
-
-    if (!target.property)
-        element.Opacity(target.originalOpacity);
-    else if (target.originalValue == wux::DependencyProperty::UnsetValue())
-        element.ClearValue(target.property);
-    else
-        element.SetValue(target.property, target.originalValue);
-
-    target.painted = false;
-    target.brush = nullptr;
+    for (auto& change : target.changes)
+    {
+        element.UnregisterPropertyChangedCallback(change.property, change.watch);
+        if (change.original == wux::DependencyProperty::UnsetValue())
+            element.ClearValue(change.property);
+        else
+            element.SetValue(change.property, change.original);
+    }
+    target.changes.clear();
 }
 
-static void Paint(Target& target, wux::FrameworkElement const& element, Request const& request)
+// Numbers come back boxed in a new object each time, so they are compared by content.
+static bool Same(wf::IInspectable const& a, wf::IInspectable const& b)
 {
-    if (!target.property)
+    if (a == b)
+        return true;
+
+    auto x = a.try_as<wf::IReference<double>>();
+    auto y = b.try_as<wf::IReference<double>>();
+    return x && y && x.Value() == y.Value();
+}
+
+// Sets a property and puts it back the moment Windows changes it, before it reaches the screen.
+static void Override(Target& target, wux::FrameworkElement const& element, wux::DependencyProperty const& property,
+                     wf::IInspectable const& value)
+{
+    for (auto& change : target.changes)
     {
-        if (!target.painted)
-            target.originalOpacity = element.Opacity();
-        element.Opacity(0);
-        target.painted = true;
+        if (change.property == property)
+        {
+            change.value = value;
+            element.SetValue(property, value);
+            return;
+        }
+    }
+
+    Change change{property, element.ReadLocalValue(property), value};
+    element.SetValue(property, value);
+
+    auto index = target.changes.size();
+    std::weak_ptr<Target> weak;
+    for (auto& candidate : State().targets)
+        if (candidate.get() == &target)
+            weak = candidate;
+
+    change.watch = element.RegisterPropertyChangedCallback(
+        property, [weak, index](wux::DependencyObject const& sender, wux::DependencyProperty const& changed) {
+            // Putting a value back calls this again, which must stop right there.
+            thread_local bool busy = false;
+            if (busy)
+                return;
+
+            try
+            {
+                auto owner = weak.lock();
+                if (!owner || index >= owner->changes.size())
+                    return;
+
+                auto& current = owner->changes[index];
+                auto now = sender.ReadLocalValue(changed);
+                if (current.value && !Same(now, current.value))
+                {
+                    current.original = now;
+                    busy = true;
+                    sender.SetValue(changed, current.value);
+                }
+            }
+            catch (...)
+            {
+            }
+            busy = false;
+        });
+    target.changes.push_back(std::move(change));
+}
+
+static wuxm::Brush Transparent()
+{
+    return wuxm::SolidColorBrush(winrt::Windows::UI::Color{0, 0, 0, 0});
+}
+
+static void Apply(Target& target, wux::FrameworkElement const& element, Request const& request)
+{
+    // Already done: the property watchers keep it that way.
+    if (!target.changes.empty() && (target.kind == Kind::Hidden || target.applied.Looks(request)))
         return;
-    }
 
-    // Windows may paint over us, for instance when the theme changes.
-    bool ours = target.painted && element.GetValue(target.property) == target.brush;
-    if (ours && target.applied.Looks(request))
-        return;
-
-    if (!ours)
-        target.originalValue = element.ReadLocalValue(target.property);
-
-    if (request.effect == Effect::Blur)
+    switch (target.kind)
     {
-        auto compositor = wux::Hosting::ElementCompositionPreview::GetElementVisual(element).Compositor();
-        target.brush = winrt::make<BlurBrush>(compositor, float(request.blur), ToColor(request.color));
-    }
-    else
-    {
-        auto color = request.effect == Effect::Clear ? winrt::Windows::UI::Color{0, 0, 0, 0} : ToColor(request.color);
-        target.brush = wuxm::SolidColorBrush(color);
-    }
+    case Kind::Hidden:
+        Override(target, element, wux::UIElement::OpacityProperty(), winrt::box_value(0.0));
+        break;
 
-    element.SetValue(target.property, target.brush);
-    target.applied = request;
-    target.painted = true;
+    case Kind::Background:
+    {
+        wuxm::Brush brush{nullptr};
+        if (request.effect == Effect::Blur)
+        {
+            auto compositor = wux::Hosting::ElementCompositionPreview::GetElementVisual(element).Compositor();
+            brush = winrt::make<BlurBrush>(compositor, float(request.blur), ToColor(request.color));
+        }
+        else
+        {
+            brush = request.effect == Effect::Clear ? Transparent() : wuxm::SolidColorBrush(ToColor(request.color));
+        }
+
+        if (target.outline)
+            Override(target, element, target.outline, Transparent());
+        Override(target, element, target.fill, brush);
+        target.applied = request;
+        break;
+    }
+    }
+}
+
+static void Update(Target& target, wux::FrameworkElement const& element, Request const& request)
+{
+    bool wanted = (request.surfaces & target.surface) && request.effect != Effect::None;
+    if (!wanted)
+        Restore(target, element);
+    else if (IsTheRightOne(target, element))
+        Apply(target, element, request);
 }
 
 static void Refresh()
 {
     auto request = ReadRequest();
     auto& targets = State().targets;
-    for (auto it = targets.begin(); it != targets.end();)
+    for (size_t i = 0; i < targets.size();)
     {
-        auto element = it->element.get();
+        auto target = targets[i];
+        auto element = target->element.get();
         if (!element)
         {
-            it = targets.erase(it);
+            targets.erase(targets.begin() + i);
             continue;
         }
 
         try
         {
-            if (request.effect == Effect::None || !(request.surfaces & it->surface))
-                Restore(*it, element);
-            else if (it->surface != Taskbar || IsTaskbarBackground(element))
-                Paint(*it, element, request);
+            Update(*target, element, request);
         }
         catch (...)
         {
             // Nothing may escape into the host process.
         }
-        ++it;
+        i++;
     }
+}
+
+static bool InProcess(const wchar_t* executable)
+{
+    wchar_t path[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, path, MAX_PATH);
+    std::wstring_view name(path);
+    name.remove_prefix(name.find_last_of(L'\\') + 1);
+    return _wcsnicmp(name.data(), executable, wcslen(executable)) == 0;
 }
 
 // The elements that make up each background.
@@ -333,48 +437,64 @@ static void Track(std::wstring_view name, wf::IInspectable const& object)
     if (!element)
         return;
 
-    wux::DependencyProperty property{nullptr};
-    Surface surface;
+    bool isBorder = bool(object.try_as<wuxc::Border>());
+    bool isGrid = bool(object.try_as<wuxc::Grid>());
+    static const bool inSearch = InProcess(L"SearchHost");
+
+    auto target = std::make_shared<Target>();
+    target->element = winrt::make_weak(element);
+    auto background = [&](Surface surface, wux::DependencyProperty fill) {
+        target->surface = surface;
+        target->kind = Kind::Background;
+        target->fill = fill;
+        if (isBorder)
+            target->outline = wuxc::Border::BorderBrushProperty();
+        else if (isGrid)
+            target->outline = wuxc::Grid::BorderBrushProperty();
+    };
+    auto hidden = [&](Surface surface) {
+        target->surface = surface;
+        target->kind = Kind::Hidden;
+    };
+
     if (name == L"BackgroundFill" && object.try_as<wuxs::Rectangle>())
-    {
-        property = wuxs::Shape::FillProperty();
-        surface = Taskbar;
-    }
+        background(Taskbar, wuxs::Shape::FillProperty());
     else if (name == L"BackgroundStroke" && object.try_as<wuxs::Rectangle>())
-        surface = Taskbar;
-    else if (name == L"AcrylicBorder" && object.try_as<wuxc::Border>())
-    {
-        property = wuxc::Border::BackgroundProperty();
-        surface = Start;
-    }
-    else if (name == L"AcrylicOverlay" && object.try_as<wuxc::Border>())
-        surface = Start;
-    else if (name == L"OverflowFlyoutBackgroundBorder" && object.try_as<wuxc::Border>())
-    {
-        property = wuxc::Border::BackgroundProperty();
-        surface = TrayOverflow;
-    }
-    else if ((name == L"NotificationCenterGrid" || name == L"CalendarCenterGrid") && object.try_as<wuxc::Panel>())
-    {
-        property = wuxc::Panel::BackgroundProperty();
-        surface = Notifications;
-    }
+        hidden(Taskbar);
+    else if (name == L"AcrylicBorder" && isBorder)
+        background(Start, wuxc::Border::BackgroundProperty());
+    else if (name == L"AcrylicOverlay" && isBorder)
+        hidden(Start);
+    else if (name == L"OverflowFlyoutBackgroundBorder" && isBorder)
+        background(TrayOverflow, wuxc::Border::BackgroundProperty());
+    else if ((name == L"NotificationCenterGrid" || name == L"CalendarCenterGrid" ||
+              name == L"ControlCenterRegion" || name == L"MediaTransportControlsRegion") && isGrid)
+        background(Notifications, wuxc::Panel::BackgroundProperty());
+    else if (name == L"AppBorder" && isBorder && inSearch)
+        background(Search, wuxc::Border::BackgroundProperty());
+    else if (inSearch && isBorder &&
+             (name == L"AccentAppBorder" || name == L"LayerBorder" || name == L"AccentLayerBorder" ||
+              name == L"TaskbarSearchBackground" || name == L"dropshadow"))
+        hidden(Search);
     else
         return;
 
     auto& state = State();
-    state.targets.push_back(Target{winrt::make_weak(element), property, surface});
+    state.targets.push_back(target);
 
     if (!state.timer)
     {
         state.timer = wux::DispatcherTimer();
-        state.timer.Interval(std::chrono::milliseconds(250));
+        // Changes made by Windows are undone at once; this only follows the settings.
+        state.timer.Interval(std::chrono::milliseconds(500));
         state.timer.Tick([](auto&&, auto&&) {
             try { Refresh(); } catch (...) {}
         });
         state.timer.Start();
     }
-    Refresh();
+
+    // Right away, so the original look is not seen first.
+    try { Update(*target, element, ReadRequest()); } catch (...) {}
 }
 
 // ---- XAML diagnostics ---------------------------------------------------------------------------
@@ -399,9 +519,12 @@ struct Watcher : winrt::implements<Watcher, IVisualTreeServiceCallback2, winrt::
                 return S_OK;
 
             std::wstring_view name(element.Name);
-            if (name != L"BackgroundFill" && name != L"BackgroundStroke" && name != L"AcrylicBorder" &&
-                name != L"AcrylicOverlay" && name != L"OverflowFlyoutBackgroundBorder" &&
-                name != L"NotificationCenterGrid" && name != L"CalendarCenterGrid")
+            static constexpr std::wstring_view known[] = {
+                L"BackgroundFill", L"BackgroundStroke", L"AcrylicBorder", L"AcrylicOverlay",
+                L"OverflowFlyoutBackgroundBorder", L"NotificationCenterGrid", L"CalendarCenterGrid",
+                L"ControlCenterRegion", L"MediaTransportControlsRegion", L"AppBorder", L"AccentAppBorder",
+                L"LayerBorder", L"AccentLayerBorder", L"TaskbarSearchBackground", L"dropshadow"};
+            if (std::find(std::begin(known), std::end(known), name) == std::end(known))
                 return S_OK;
 
             wf::IInspectable object;

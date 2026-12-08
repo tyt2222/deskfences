@@ -54,6 +54,11 @@ public partial class FenceWindow
         var listed = _config.IsRecycleBin ? ListRecycleBin() : ListFolder();
         var items = listed.Select(l => l.Item).ToList();
 
+        // Pictures of what is no longer here are let go.
+        var present = listed.Select(l => l.Key).ToHashSet();
+        foreach (var stale in _images.Keys.Where(k => !present.Contains(k)).ToList())
+            _images.Remove(stale);
+
         var pending = new List<(FenceItem Item, (string, DateTime) Key)>();
         foreach (var (item, key) in listed)
         {

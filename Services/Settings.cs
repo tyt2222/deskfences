@@ -22,6 +22,7 @@ public class Settings
     public bool EffectOnStart { get; set; } = true;
     public bool EffectOnTray { get; set; } = true;
     public bool EffectOnNotifications { get; set; } = true;
+    public bool EffectOnSearch { get; set; } = true;
 
     public void Save()
     {

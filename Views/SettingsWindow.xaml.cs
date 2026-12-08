@@ -60,6 +60,7 @@ public partial class SettingsWindow : Window
         OnStartBox.IsChecked = settings.EffectOnStart;
         OnTrayBox.IsChecked = settings.EffectOnTray;
         OnNotificationsBox.IsChecked = settings.EffectOnNotifications;
+        OnSearchBox.IsChecked = settings.EffectOnSearch;
         ShowTaskbarOptions();
 
         var selected = Selected;
@@ -160,6 +161,7 @@ public partial class SettingsWindow : Window
         settings.EffectOnStart = OnStartBox.IsChecked == true;
         settings.EffectOnTray = OnTrayBox.IsChecked == true;
         settings.EffectOnNotifications = OnNotificationsBox.IsChecked == true;
+        settings.EffectOnSearch = OnSearchBox.IsChecked == true;
         ApplyTaskbar();
     }
 

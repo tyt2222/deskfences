@@ -11,6 +11,13 @@ public class IconGuard
     private readonly FenceManager _manager;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
+    // Reading every icon goes through Explorer, so it is done only when something may have moved,
+    // and now and then for icons that appear on their own.
+    private const int IdleInterval = 3000;
+    private bool _dragged;
+    private long _next;
+    private List<Int32Rect> _lastFences = new();
+
     public IconGuard(FenceManager manager)
     {
         _manager = manager;
@@ -21,9 +28,20 @@ public class IconGuard
 
     private void Check()
     {
-        // Waits until a drag is over.
-        if (Forms.Control.MouseButtons != Forms.MouseButtons.None)
+        // Waits until a drag is over. Read globally: the drag usually happens in another program.
+        if (GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0)
+        {
+            _dragged = true;
             return;
+        }
+
+        var bounds = _manager.FenceBounds();
+        if (!_dragged && Environment.TickCount64 < _next && bounds.SequenceEqual(_lastFences))
+            return;
+
+        _dragged = false;
+        _lastFences = bounds;
+        _next = Environment.TickCount64 + IdleInterval;
 
         try
         {
@@ -35,7 +53,7 @@ public class IconGuard
             var origin = (Vector)desktop.Origin;
             Rect ToView(Int32Rect r) => new(new Point(r.X, r.Y) - origin, new Size(r.Width, r.Height));
 
-            var fences = _manager.FenceBounds().Select(ToView).ToList();
+            var fences = bounds.Select(ToView).ToList();
             var screens = Forms.Screen.AllScreens
                 .Select(s => s.WorkingArea)
                 .Select(a => ToView(new Int32Rect(a.X, a.Y, a.Width, a.Height)))
@@ -46,6 +64,10 @@ public class IconGuard
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
         {
             // Explorer may be restarting; the next tick tries again.
+            _next = 0;
         }
     }
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
 }

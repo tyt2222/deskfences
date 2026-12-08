@@ -41,7 +41,13 @@ public static class TaskbarEffects
     private static readonly HashSet<int> Loaded = new();
     private static readonly HashSet<int> Pending = new();
 
+    // Failed attempts, and when each process may be tried again.
+    private static readonly Dictionary<int, (int Failures, long Next)> Retries = new();
+
+    private static readonly int Session = Process.GetCurrentProcess().SessionId;
+
     private static string? _componentPath;
+    private static int _tick;
     private static int _explorer;
     private static DateTime _explorerLoadedAt;
     private static int _quickRestarts;
@@ -53,7 +59,7 @@ public static class TaskbarEffects
     /// <summary>Applies the current settings; call it again after changing them.</summary>
     public static void Apply()
     {
-        if (Settings.Current.TaskbarEffect == TaskbarEffect.None || Surfaces() == 0 || !Available)
+        if (Surfaces() == 0 || !Available)
         {
             Restore();
             return;
@@ -70,6 +76,7 @@ public static class TaskbarEffects
         }
 
         Timer.Start();
+        _tick = 0;
         Refresh();
     }
 
@@ -84,21 +91,44 @@ public static class TaskbarEffects
     private static uint Surfaces()
     {
         var settings = Settings.Current;
+        if (settings.TaskbarEffect == TaskbarEffect.None)
+            return 0;
+
         return (settings.EffectOnTaskbar ? 1u : 0) | (settings.EffectOnStart ? 2u : 0) |
-               (settings.EffectOnTray ? 4u : 0) | (settings.EffectOnNotifications ? 8u : 0);
+               (settings.EffectOnTray ? 4u : 0) | (settings.EffectOnNotifications ? 8u : 0) |
+               (settings.EffectOnSearch ? 16u : 0);
     }
 
     private static void Refresh()
     {
         WriteRequest(Settings.Current.TaskbarEffect);
 
+        // Listing processes is the costly part, so it is done once for all and not on every tick.
+        if (_tick++ % 3 != 0)
+            return;
+
         var surfaces = Surfaces();
+        var wanted = new List<string>();
         if ((surfaces & (1 | 4)) != 0)
-            Connect("explorer");
+            wanted.Add("explorer");
         if ((surfaces & 2) != 0)
-            Connect("StartMenuExperienceHost");
+            wanted.Add("StartMenuExperienceHost");
         if ((surfaces & 8) != 0)
-            Connect("ShellExperienceHost");
+        {
+            wanted.Add("ShellExperienceHost");
+            wanted.Add("ShellHost"); // quick settings
+        }
+        if ((surfaces & 16) != 0)
+            wanted.Add("SearchHost");
+
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                if (wanted.Contains(process.ProcessName, StringComparer.OrdinalIgnoreCase))
+                    Connect(process);
+            }
+        }
     }
 
     private static void WriteRequest(TaskbarEffect effect)
@@ -139,52 +169,61 @@ public static class TaskbarEffects
             : 0;
 
     // Loads the component into a process, again whenever Windows restarts that process.
-    private static void Connect(string processName)
+    private static void Connect(Process process)
     {
-        var session = Process.GetCurrentProcess().SessionId;
-        foreach (var process in Process.GetProcessesByName(processName))
-        {
-            using (process)
-            {
-                var id = process.Id;
-                if (process.SessionId != session || Loaded.Contains(id) || Pending.Contains(id))
-                    continue;
+        var id = process.Id;
+        if (Loaded.Contains(id) || Pending.Contains(id) || process.SessionId != Session)
+            return;
 
-                if (HasComponent(process))
+        // Windows freezes panels that are not on screen; they cannot be connected to until they wake up.
+        if (Retries.GetValueOrDefault(id).Next > Environment.TickCount64 || IsSuspended(process))
+            return;
+
+        if (HasComponent(process))
+        {
+            Loaded.Add(id);
+            return;
+        }
+
+        var processName = process.ProcessName;
+        if (processName.Equals("explorer", StringComparison.OrdinalIgnoreCase) && !ExplorerIsSafe(id))
+            return;
+
+        Pending.Add(id);
+        var dispatcher = Timer.Dispatcher;
+        var path = _componentPath!;
+        Task.Run(() =>
+        {
+            var done = false;
+            try
+            {
+                done = Load((uint)id, path);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write($"Falha ao aplicar o efeito em {processName}", ex);
+            }
+
+            // A panel not opened yet has nothing to connect to, so it is tried again later.
+            dispatcher.BeginInvoke(() =>
+            {
+                Pending.Remove(id);
+                if (done)
                 {
                     Loaded.Add(id);
-                    continue;
+                    Retries.Remove(id);
+                    return;
                 }
 
-                if (processName == "explorer" && !ExplorerIsSafe(id))
-                    return;
-
-                Pending.Add(id);
-                var dispatcher = Timer.Dispatcher;
-                var path = _componentPath!;
-                Task.Run(() =>
-                {
-                    var done = false;
-                    try
-                    {
-                        done = Load((uint)id, path);
-                    }
-                    catch (Exception ex)
-                    {
-                        CrashLog.Write($"Falha ao aplicar o efeito em {processName}", ex);
-                    }
-
-                    // A panel not opened yet has nothing to connect to, so it is tried again later.
-                    dispatcher.BeginInvoke(() =>
-                    {
-                        Pending.Remove(id);
-                        if (done)
-                            Loaded.Add(id);
-                    });
-                });
-            }
-        }
+                var failures = Retries.GetValueOrDefault(id).Failures + 1;
+                Retries[id] = (failures, Environment.TickCount64 + Math.Min(3000 * failures, 15000));
+            });
+        });
     }
+
+    private static bool IsSuspended(Process process) =>
+        process.Threads.Cast<ProcessThread>().All(t =>
+            t.ThreadState == System.Diagnostics.ThreadState.Wait && t.WaitReason == ThreadWaitReason.Suspended);
 
     private static bool HasComponent(Process process)
     {

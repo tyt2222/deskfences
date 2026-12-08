@@ -1,7 +1,7 @@
 <Window x:Class="DeskFences.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="DeskFences - Configurações" Width="520" Height="520"
+        Title="DeskFences - Configurações" Width="520" Height="610"
         ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <Style TargetType="CheckBox">
@@ -64,8 +64,9 @@
                 <WrapPanel x:Name="SurfacePanel" Margin="0,0,0,6">
                     <CheckBox x:Name="OnTaskbarBox" Content="Barra de tarefas" Width="220" Click="Surface_Click" />
                     <CheckBox x:Name="OnStartBox" Content="Menu Iniciar" Width="220" Click="Surface_Click" />
+                    <CheckBox x:Name="OnSearchBox" Content="Menu da pesquisa" Width="220" Click="Surface_Click" />
                     <CheckBox x:Name="OnTrayBox" Content="Ícones ocultos (setinha)" Width="220" Click="Surface_Click" />
-                    <CheckBox x:Name="OnNotificationsBox" Content="Notificações e calendário" Width="220"
+                    <CheckBox x:Name="OnNotificationsBox" Content="Notificações e ajustes rápidos" Width="220"
                               Click="Surface_Click" />
                 </WrapPanel>
                 <StackPanel x:Name="TaskbarColorPanel">

@@ -16,7 +16,7 @@ if ($Version) { $extra += "-p:Version=$Version" }
 
 # Sem EnableCompressionInSingleFile: comprimido, o programa e descompactado na memoria e usa muito mais RAM.
 & $dotnet publish "$PSScriptRoot\DeskFences.csproj" -c Release -r win-x64 --self-contained `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true `
     -p:DebugType=none -o $temp -nologo -v q @extra
 if ($LASTEXITCODE -ne 0) { throw 'A publicacao falhou.' }
 
