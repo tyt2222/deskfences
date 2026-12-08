@@ -1,5 +1,6 @@
 using System.Windows;
 using DeskFences.Services;
+using DeskFences.Views;
 using Forms = System.Windows.Forms;
 
 namespace DeskFences;
@@ -15,6 +16,28 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Contains("--uninstall"))
+        {
+            Uninstall();
+            Shutdown();
+            return;
+        }
+
+        if (Installer.IsSetup)
+        {
+            var window = new InstallWindow();
+            window.Closed += (_, _) => Shutdown();
+            window.Show();
+            return;
+        }
+
+        // Opening the app again, for instance from Windows search, shows the settings of the running one.
+        if (SingleInstance.RequestShow())
+        {
+            Shutdown();
+            return;
+        }
 
         if (CrashLog.RestartWithDumps(e.Args))
         {
@@ -44,6 +67,36 @@ public partial class App : Application
         new IconGuard(_manager).Start();
 
         CreateTrayIcon();
+        SingleInstance.Listen(this, _manager.ShowSettings);
+    }
+
+    public void ApplyTrayVisibility()
+    {
+        if (_tray != null)
+            _tray.Visible = !Settings.Current.HideTrayIcon;
+    }
+
+    private static void Uninstall()
+    {
+        var answer = MessageBox.Show(
+            "Desinstalar o DeskFences?\nOs itens das fences voltam para a área de trabalho.",
+            "DeskFences", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            var failed = Installer.Uninstall();
+            MessageBox.Show(failed == 0
+                    ? "DeskFences desinstalado."
+                    : $"{failed} item(ns) em uso não puderam voltar para a área de trabalho. Feche-os e tente de novo.",
+                "DeskFences");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Falha na desinstalação", ex);
+            MessageBox.Show($"Não foi possível desinstalar:\n{ex.Message}", "DeskFences");
+        }
     }
 
     private void CreateTrayIcon()
@@ -101,7 +154,7 @@ public partial class App : Application
             Icon = LoadIcon(),
             Text = AppName,
             ContextMenuStrip = menu,
-            Visible = true
+            Visible = !Settings.Current.HideTrayIcon
         };
         _tray.DoubleClick += (_, _) => _manager!.ShowSettings();
     }

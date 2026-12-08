@@ -49,7 +49,11 @@ public class FenceManager
             _settingsWindow.Show();
         }
 
+        _settingsWindow.WindowState = WindowState.Normal;
+        // Briefly on top, so it also appears when asked for from outside the app.
+        _settingsWindow.Topmost = true;
         _settingsWindow.Activate();
+        _settingsWindow.Topmost = false;
     }
 
     /// <summary>Replaces the layout with a backup; files in the fences are not touched.</summary>

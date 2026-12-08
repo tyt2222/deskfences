@@ -13,6 +13,7 @@ public class Settings
     public bool SingleClickOpen { get; set; } = true;
     public bool FolderCursor { get; set; } = true;
     public bool FolderAnimation { get; set; } = true;
+    public bool HideTrayIcon { get; set; }
 
     public void Save()
     {

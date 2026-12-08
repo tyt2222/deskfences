@@ -8,10 +8,20 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\app.ico" LogicalName="app.ico" />
+  </ItemGroup>
+
+  <!-- Crash report tools, carried by the single file build so the installer can place them next to the app. -->
+  <PropertyGroup>
+    <RuntimeNativeFolder>$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64\$(BundledNETCoreAppPackageVersion)\runtimes\win-x64\native\</RuntimeNativeFolder>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <EmbeddedResource Include="$(RuntimeNativeFolder)createdump.exe" LogicalName="createdump.exe" />
+    <EmbeddedResource Include="$(RuntimeNativeFolder)mscordaccore.dll" LogicalName="mscordaccore.dll" />
   </ItemGroup>
 
   <ItemGroup>

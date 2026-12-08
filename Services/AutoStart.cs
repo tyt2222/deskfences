@@ -14,13 +14,15 @@ public static class AutoStart
             using var key = Registry.CurrentUser.OpenSubKey(RunKey);
             return key?.GetValue(AppName) != null;
         }
-        set
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (value)
-                key.SetValue(AppName, $"\"{Environment.ProcessPath}\"");
-            else
-                key.DeleteValue(AppName, false);
-        }
+        set => Set(value, Environment.ProcessPath!);
+    }
+
+    public static void Set(bool enabled, string executable)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (enabled)
+            key.SetValue(AppName, $"\"{executable}\"");
+        else
+            key.DeleteValue(AppName, false);
     }
 }

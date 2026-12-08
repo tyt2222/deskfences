@@ -39,6 +39,7 @@ public partial class SettingsWindow : Window
 
         var settings = Settings.Current;
         AutoStartBox.IsChecked = AutoStart.Enabled;
+        HideTrayBox.IsChecked = settings.HideTrayIcon;
         SingleClickBox.IsChecked = settings.SingleClickOpen;
         CursorBox.IsChecked = settings.FolderCursor;
         AnimationBox.IsChecked = settings.FolderAnimation;
@@ -91,6 +92,19 @@ public partial class SettingsWindow : Window
         settings.FolderAnimation = AnimationBox.IsChecked == true;
         settings.Save();
     }
+
+    private void HideTray_Click(object sender, RoutedEventArgs e)
+    {
+        var hide = HideTrayBox.IsChecked == true;
+        if (hide)
+            Installer.EnsureShortcut();
+
+        Settings.Current.HideTrayIcon = hide;
+        Settings.Current.Save();
+        ((App)Application.Current).ApplyTrayVisibility();
+    }
+
+    private void Quit_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
 
     private void NewFence_Click(object sender, RoutedEventArgs e) => CreateAndReload(_manager.CreateFence);
 
