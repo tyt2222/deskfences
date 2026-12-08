@@ -12,6 +12,13 @@ public class FenceManager
     private readonly List<FenceConfig> _fences = new();
     private readonly Dictionary<string, FenceWindow> _windows = new();
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly DispatcherTimer _shellTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private IntPtr _desktop;
+    private SettingsWindow? _settingsWindow;
+
+    public IReadOnlyList<FenceConfig> Fences => _fences;
+
+    public FenceWindow? WindowFor(FenceConfig fence) => _windows.GetValueOrDefault(fence.Id);
 
     public FenceManager()
     {
@@ -27,6 +34,78 @@ public class FenceManager
             Show(fence);
 
         Save();
+
+        _desktop = NativeMethods.FindWindow("Progman", null);
+        _shellTimer.Tick += (_, _) => RecoverFromShellRestart();
+        _shellTimer.Start();
+    }
+
+    public void ShowSettings()
+    {
+        if (_settingsWindow == null)
+        {
+            _settingsWindow = new SettingsWindow(this);
+            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            _settingsWindow.Show();
+        }
+
+        _settingsWindow.Activate();
+    }
+
+    /// <summary>Replaces the layout with a backup; files in the fences are not touched.</summary>
+    public bool Restore(string backup)
+    {
+        if (ConfigStore.Read(backup) is not { } restored)
+            return false;
+
+        Save();
+        ConfigStore.Backup(force: true);
+
+        CloseWindows();
+        _fences.Clear();
+        _fences.AddRange(restored);
+        RecoverOrphanFolders();
+        foreach (var fence in _fences)
+            Show(fence);
+        Save();
+        return true;
+    }
+
+    // The fences belong to the Explorer desktop, so they are built again when Explorer restarts.
+    private void RecoverFromShellRestart()
+    {
+        var desktop = NativeMethods.FindWindow("Progman", null);
+        if (desktop == IntPtr.Zero)
+            return;
+
+        var lost = _windows.Values.Any(w => !NativeMethods.IsWindow(new WindowInteropHelper(w).Handle));
+        if (desktop == _desktop && !lost)
+            return;
+
+        _desktop = desktop;
+        CrashLog.Write("O Explorador reiniciou; as fences foram recriadas", null);
+        CloseWindows();
+        foreach (var fence in _fences)
+            Show(fence);
+    }
+
+    private void CloseWindows()
+    {
+        // Saving waits, so that closing does not record positions of windows being torn down.
+        _saveTimer.Stop();
+        foreach (var window in _windows.Values)
+        {
+            try
+            {
+                window.CloseForReal();
+            }
+            catch (InvalidOperationException ex)
+            {
+                CrashLog.Write("Falha ao fechar uma fence", ex);
+            }
+        }
+
+        _windows.Clear();
     }
 
     public void CreateFence()

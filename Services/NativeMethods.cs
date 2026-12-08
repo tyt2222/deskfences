@@ -80,6 +80,9 @@ internal static class NativeMethods
     public static extern bool DestroyIcon(IntPtr icon);
 
     [DllImport("user32.dll")]
+    public static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT point);
 
     [DllImport("user32.dll")]

@@ -14,7 +14,7 @@ namespace DeskFences.Views;
 // Fence menu (title bar and empty area), appearance and the Windows menu for items.
 public partial class FenceWindow
 {
-    private static readonly (string Name, string Value)[] Colors =
+    internal static readonly (string Name, string Value)[] Colors =
     {
         ("Preto", "#000000"), ("Cinza", "#505050"), ("Azul", "#0B4F8A"),
         ("Verde", "#14633A"), ("Roxo", "#4B2A7B"), ("Vermelho", "#8A1F24")
@@ -107,6 +107,7 @@ public partial class FenceWindow
         Entry(menu, "Nova fence", _manager.CreateFence);
         Entry(menu, "Novo portal de pasta...", _manager.CreatePortal);
         Entry(menu, "Fence da Lixeira", _manager.CreateRecycleBin);
+        Entry(menu, "Configurações...", _manager.ShowSettings);
 
         menu.Items.Add(new Separator());
         var remove = _config.IsRecycleBin ? "Remover esta fence"
@@ -117,21 +118,21 @@ public partial class FenceWindow
         return menu;
     }
 
-    private void SetSort(SortOrder order)
+    internal void SetSort(SortOrder order)
     {
         _config.SortBy = order;
         Refresh();
         _manager.Save();
     }
 
-    private void SetColor(string value)
+    internal void SetColor(string value)
     {
         _config.Color = value;
         ApplyAppearance();
         _manager.Save();
     }
 
-    private void SetOpacity(double opacity)
+    internal void SetOpacity(double opacity)
     {
         _config.Opacity = opacity;
         ApplyAppearance();

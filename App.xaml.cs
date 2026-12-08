@@ -1,13 +1,11 @@
 using System.Windows;
 using DeskFences.Services;
-using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace DeskFences;
 
 public partial class App : Application
 {
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string AppName = "DeskFences";
 
     private Mutex? _mutex;
@@ -18,12 +16,28 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        if (CrashLog.RestartWithDumps(e.Args))
+        {
+            Shutdown();
+            return;
+        }
+
+        CrashLog.Attach(this);
+
         _mutex = new Mutex(true, "DeskFences.SingleInstance", out var isFirst);
         if (!isFirst)
         {
             Shutdown();
             return;
         }
+
+        CrashLog.SessionStarted();
+        // Shutting down Windows is a normal end, not a crash.
+        SessionEnding += (_, _) =>
+        {
+            _manager?.Save();
+            CrashLog.SessionEnded();
+        };
 
         _manager = new FenceManager();
         _manager.Start();
@@ -41,10 +55,10 @@ public partial class App : Application
 
         var autoStart = new Forms.ToolStripMenuItem("Iniciar com o Windows")
         {
-            Checked = IsAutoStartEnabled(),
+            Checked = AutoStart.Enabled,
             CheckOnClick = true
         };
-        autoStart.CheckedChanged += (_, _) => SetAutoStart(autoStart.Checked);
+        autoStart.CheckedChanged += (_, _) => AutoStart.Enabled = autoStart.Checked;
         menu.Items.Add(autoStart);
 
         var settings = Settings.Current;
@@ -72,41 +86,38 @@ public partial class App : Application
         // The options can also be changed from the fence menu.
         menu.Opening += (_, _) =>
         {
+            autoStart.Checked = AutoStart.Enabled;
             singleClick.Checked = settings.SingleClickOpen;
             cursor.Checked = settings.FolderCursor;
             animation.Checked = settings.FolderAnimation;
         };
 
         menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Configurações...", null, (_, _) => _manager!.ShowSettings());
         menu.Items.Add("Sair", null, (_, _) => Shutdown());
 
         _tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = LoadIcon(),
             Text = AppName,
             ContextMenuStrip = menu,
             Visible = true
         };
+        _tray.DoubleClick += (_, _) => _manager!.ShowSettings();
     }
 
-    private static bool IsAutoStartEnabled()
+    private static System.Drawing.Icon LoadIcon()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return key?.GetValue(AppName) != null;
-    }
-
-    private static void SetAutoStart(bool enabled)
-    {
-        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (enabled)
-            key.SetValue(AppName, $"\"{Environment.ProcessPath}\"");
-        else
-            key.DeleteValue(AppName, false);
+        using var stream = typeof(App).Assembly.GetManifestResourceStream("app.ico")!;
+        return new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _manager?.Save();
+        // Null when this instance quit without starting the fences.
+        if (_manager != null)
+            CrashLog.SessionEnded();
         _tray?.Dispose();
         _mutex?.Dispose();
         base.OnExit(e);

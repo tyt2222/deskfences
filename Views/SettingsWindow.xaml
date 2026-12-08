@@ -1,0 +1,66 @@
+<Window x:Class="DeskFences.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DeskFences - Configurações" Width="520" Height="400"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style TargetType="CheckBox">
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+    </Window.Resources>
+
+    <TabControl Margin="8">
+        <TabItem Header="Geral">
+            <StackPanel Margin="14">
+                <CheckBox x:Name="AutoStartBox" Content="Iniciar com o Windows" Click="General_Click" />
+                <CheckBox x:Name="SingleClickBox" Content="Abrir itens com um clique" Click="General_Click" />
+                <CheckBox x:Name="CursorBox" Content="Mudar o cursor sobre pastas" Click="General_Click" />
+                <CheckBox x:Name="AnimationBox" Content="Animação sobre pastas" Click="General_Click" />
+                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                    <Button Content="Nova fence" Click="NewFence_Click" />
+                    <Button Content="Novo portal..." Click="NewPortal_Click" />
+                    <Button Content="Fence da Lixeira" Click="NewRecycleBin_Click" />
+                </StackPanel>
+            </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Fences">
+            <DockPanel Margin="10">
+                <ListBox x:Name="FenceList" DockPanel.Dock="Left" Width="150" DisplayMemberPath="Title"
+                         SelectionChanged="FenceList_SelectionChanged" />
+                <StackPanel x:Name="FencePanel" Margin="14,0,0,0">
+                    <TextBlock Text="Nome" />
+                    <TextBox x:Name="NameBox" Margin="0,2,0,10" LostFocus="Name_Changed" KeyDown="Name_KeyDown" />
+                    <TextBlock Text="Ordenar por" />
+                    <ComboBox x:Name="SortBox" Margin="0,2,0,10" SelectionChanged="Sort_Changed" />
+                    <TextBlock Text="Cor" />
+                    <ComboBox x:Name="ColorBox" Margin="0,2,0,10" DisplayMemberPath="Name"
+                              SelectionChanged="Color_Changed" />
+                    <TextBlock x:Name="TransparencyText" />
+                    <Slider x:Name="TransparencySlider" Minimum="10" Maximum="80" TickFrequency="5"
+                            IsSnapToTickEnabled="True" Margin="0,2,0,10" ValueChanged="Transparency_Changed" />
+                    <CheckBox x:Name="AutoHeightBox" Content="Ajustar altura ao conteúdo" Click="FenceCheck_Click" />
+                    <CheckBox x:Name="CollapsedBox" Content="Recolhida" Click="FenceCheck_Click" />
+                    <CheckBox x:Name="PinnedBox" Content="Fixada" Click="FenceCheck_Click" />
+                </StackPanel>
+            </DockPanel>
+        </TabItem>
+
+        <TabItem Header="Backup e registros">
+            <DockPanel Margin="10">
+                <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Text="Cópias do layout (posições, tamanhos, cores). Os arquivos das fences não entram no backup." />
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Content="Restaurar" Click="Restore_Click" />
+                    <Button Content="Fazer backup agora" Click="Backup_Click" />
+                    <Button Content="Abrir pasta de registros" Click="Logs_Click" />
+                </StackPanel>
+                <ListBox x:Name="BackupList" DisplayMemberPath="Label" />
+            </DockPanel>
+        </TabItem>
+    </TabControl>
+</Window>
