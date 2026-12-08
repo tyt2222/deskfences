@@ -18,6 +18,10 @@ public class Settings
     public string TaskbarColor { get; set; } = "#000000";
     /// <summary>How much of the colour covers the taskbar background, in percent.</summary>
     public int TaskbarStrength { get; set; } = 40;
+    public bool EffectOnTaskbar { get; set; } = true;
+    public bool EffectOnStart { get; set; } = true;
+    public bool EffectOnTray { get; set; } = true;
+    public bool EffectOnNotifications { get; set; } = true;
 
     public void Save()
     {

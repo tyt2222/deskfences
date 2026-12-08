@@ -56,6 +56,10 @@ public partial class SettingsWindow : Window
         TaskbarColorBox.SelectedItem =
             TaskbarColorBox.Items.Cast<Choice>().FirstOrDefault(c => c.Value == settings.TaskbarColor);
         TaskbarStrengthSlider.Value = settings.TaskbarStrength;
+        OnTaskbarBox.IsChecked = settings.EffectOnTaskbar;
+        OnStartBox.IsChecked = settings.EffectOnStart;
+        OnTrayBox.IsChecked = settings.EffectOnTray;
+        OnNotificationsBox.IsChecked = settings.EffectOnNotifications;
         ShowTaskbarOptions();
 
         var selected = Selected;
@@ -112,11 +116,12 @@ public partial class SettingsWindow : Window
         var effect = Settings.Current.TaskbarEffect;
         TaskbarHint.Text = effect switch
         {
-            TaskbarEffect.Clear => "Sem fundo: aparece o papel de parede atrás dos ícones.",
+            TaskbarEffect.Clear => "Sem fundo: aparece o que está atrás.",
             TaskbarEffect.Tint => "Uma camada de cor transparente.",
-            TaskbarEffect.Blur => "O que está atrás da barra aparece desfocado, com um toque de cor.",
-            _ => "A barra do Windows fica como é."
+            TaskbarEffect.Blur => "O que está atrás aparece desfocado, com um toque de cor.",
+            _ => "O Windows fica como é."
         };
+        SurfacePanel.IsEnabled = effect != TaskbarEffect.None;
         TaskbarColorPanel.IsEnabled = effect is TaskbarEffect.Tint or TaskbarEffect.Blur;
         TaskbarStrengthText.Text = $"Intensidade da cor: {Settings.Current.TaskbarStrength}%";
     }
@@ -145,6 +150,16 @@ public partial class SettingsWindow : Window
             return;
 
         Settings.Current.TaskbarStrength = (int)TaskbarStrengthSlider.Value;
+        ApplyTaskbar();
+    }
+
+    private void Surface_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = Settings.Current;
+        settings.EffectOnTaskbar = OnTaskbarBox.IsChecked == true;
+        settings.EffectOnStart = OnStartBox.IsChecked == true;
+        settings.EffectOnTray = OnTrayBox.IsChecked == true;
+        settings.EffectOnNotifications = OnNotificationsBox.IsChecked == true;
         ApplyTaskbar();
     }
 

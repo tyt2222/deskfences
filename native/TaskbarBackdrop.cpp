@@ -1,5 +1,6 @@
-// Loaded into Explorer through the XAML diagnostics API. It repaints only the taskbar background,
-// as asked by DeskFences through a shared memory block, and undoes it when that block disappears.
+// Loaded through the XAML diagnostics API into the processes that draw the taskbar, the Start menu and
+// the notification panel. It repaints only their backgrounds, as asked by DeskFences through a small
+// file next to this one, and undoes it when DeskFences stops refreshing that file.
 
 #include <windows.h>
 #include <unknwn.h>
@@ -13,6 +14,7 @@
 #include <winrt/Windows.Graphics.Effects.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Composition.h>
+#include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -29,6 +31,7 @@ namespace wf = winrt::Windows::Foundation;
 namespace wge = winrt::Windows::Graphics::Effects;
 namespace wuc = winrt::Windows::UI::Composition;
 namespace wux = winrt::Windows::UI::Xaml;
+namespace wuxc = winrt::Windows::UI::Xaml::Controls;
 namespace wuxm = winrt::Windows::UI::Xaml::Media;
 namespace wuxs = winrt::Windows::UI::Xaml::Shapes;
 namespace abiEffects = ABI::Windows::Graphics::Effects;
@@ -37,31 +40,50 @@ namespace abiEffects = ABI::Windows::Graphics::Effects;
 static constexpr CLSID CLSID_TaskbarBackdrop =
     {0x7c0b3c7a, 0x5b0e, 0x4c3e, {0x9c, 0x55, 0x2e, 0x0d, 0x5b, 0x6a, 0x9f, 0x41}};
 
-static constexpr wchar_t RequestName[] = L"Local\\DeskFences.TaskbarRequest";
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 enum class Effect : DWORD { None = 0, Clear = 1, Tint = 2, Blur = 3 };
 
+enum Surface : DWORD { Taskbar = 1, Start = 2, TrayOverflow = 4, Notifications = 8 };
+
+// Layout shared with DeskFences (Services/TaskbarEffects.cs).
 struct Request
 {
     Effect effect;
-    DWORD color;  // ARGB
-    DWORD blur;   // standard deviation, in pixels
+    DWORD color;     // ARGB
+    DWORD blur;      // standard deviation, in pixels
+    DWORD surfaces;
+    ULONGLONG tick;  // GetTickCount64 of the last refresh
+    wchar_t component[64];
 
-    bool operator==(const Request& o) const { return effect == o.effect && color == o.color && blur == o.blur; }
+    bool Looks(const Request& o) const { return effect == o.effect && color == o.color && blur == o.blur; }
 };
 
 static Request ReadRequest()
 {
+    wchar_t module[MAX_PATH]{};
+    GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), module, MAX_PATH);
+    std::wstring path(module);
+    auto slash = path.find_last_of(L'\\');
+    std::wstring file = path.substr(slash + 1);
+    path.resize(slash + 1);
+    path += L"request.bin";
+
     Request request{};
-    if (HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, RequestName))
-    {
-        if (auto view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(Request)))
-        {
-            request = *static_cast<const Request*>(view);
-            UnmapViewOfFile(view);
-        }
-        CloseHandle(mapping);
-    }
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return {};
+
+    DWORD read = 0;
+    bool complete = ReadFile(handle, &request, sizeof(request), &read, nullptr) && read == sizeof(request);
+    CloseHandle(handle);
+
+    // Another version of the component may be loaded too; only the one being asked acts.
+    request.component[63] = 0;
+    if (!complete || GetTickCount64() - request.tick > 4000 || _wcsicmp(request.component, file.c_str()) != 0)
+        return {};
+
     return request;
 }
 
@@ -180,14 +202,15 @@ private:
     winrt::Windows::UI::Color m_tint;
 };
 
-// ---- Taskbar elements, one list per XAML thread -------------------------------------------------
+// ---- Background elements, one list per XAML thread ----------------------------------------------
 
 struct Target
 {
-    winrt::weak_ref<wuxs::Rectangle> element;
-    bool isStroke;
+    winrt::weak_ref<wux::FrameworkElement> element;
+    wux::DependencyProperty property{nullptr};  // null for elements that are just hidden
+    Surface surface;
     bool painted = false;
-    wf::IInspectable originalFill{nullptr};
+    wf::IInspectable originalValue{nullptr};
     double originalOpacity = 1;
     wuxm::Brush brush{nullptr};
     Request applied{};
@@ -207,9 +230,8 @@ static ThreadState& State()
 }
 
 // The hover previews have a background with the same name, which is left alone.
-static bool IsTaskbarBackground(wuxs::Rectangle const& rectangle)
+static bool IsTaskbarBackground(wux::DependencyObject current)
 {
-    wux::DependencyObject current = rectangle;
     for (int depth = 0; depth < 4; depth++)
     {
         current = wuxm::VisualTreeHelper::GetParent(current);
@@ -225,25 +247,25 @@ static bool IsTaskbarBackground(wuxs::Rectangle const& rectangle)
     return false;
 }
 
-static void Restore(Target& target, wuxs::Rectangle const& element)
+static void Restore(Target& target, wux::FrameworkElement const& element)
 {
     if (!target.painted)
         return;
 
-    if (target.isStroke)
+    if (!target.property)
         element.Opacity(target.originalOpacity);
-    else if (target.originalFill == wux::DependencyProperty::UnsetValue())
-        element.ClearValue(wuxs::Shape::FillProperty());
+    else if (target.originalValue == wux::DependencyProperty::UnsetValue())
+        element.ClearValue(target.property);
     else
-        element.SetValue(wuxs::Shape::FillProperty(), target.originalFill);
+        element.SetValue(target.property, target.originalValue);
 
     target.painted = false;
     target.brush = nullptr;
 }
 
-static void Paint(Target& target, wuxs::Rectangle const& element, Request const& request)
+static void Paint(Target& target, wux::FrameworkElement const& element, Request const& request)
 {
-    if (target.isStroke)
+    if (!target.property)
     {
         if (!target.painted)
             target.originalOpacity = element.Opacity();
@@ -253,11 +275,12 @@ static void Paint(Target& target, wuxs::Rectangle const& element, Request const&
     }
 
     // Windows may paint over us, for instance when the theme changes.
-    if (target.painted && target.applied == request && element.Fill() == target.brush)
+    bool ours = target.painted && element.GetValue(target.property) == target.brush;
+    if (ours && target.applied.Looks(request))
         return;
 
-    if (!target.painted || element.Fill() != target.brush)
-        target.originalFill = element.ReadLocalValue(wuxs::Shape::FillProperty());
+    if (!ours)
+        target.originalValue = element.ReadLocalValue(target.property);
 
     if (request.effect == Effect::Blur)
     {
@@ -270,7 +293,7 @@ static void Paint(Target& target, wuxs::Rectangle const& element, Request const&
         target.brush = wuxm::SolidColorBrush(color);
     }
 
-    element.Fill(target.brush);
+    element.SetValue(target.property, target.brush);
     target.applied = request;
     target.painted = true;
 }
@@ -290,23 +313,57 @@ static void Refresh()
 
         try
         {
-            if (request.effect == Effect::None)
+            if (request.effect == Effect::None || !(request.surfaces & it->surface))
                 Restore(*it, element);
-            else if (IsTaskbarBackground(element))
+            else if (it->surface != Taskbar || IsTaskbarBackground(element))
                 Paint(*it, element, request);
         }
         catch (...)
         {
-            // Nothing may escape into Explorer.
+            // Nothing may escape into the host process.
         }
         ++it;
     }
 }
 
-static void Track(wuxs::Rectangle const& element, bool isStroke)
+// The elements that make up each background.
+static void Track(std::wstring_view name, wf::IInspectable const& object)
 {
+    auto element = object.try_as<wux::FrameworkElement>();
+    if (!element)
+        return;
+
+    wux::DependencyProperty property{nullptr};
+    Surface surface;
+    if (name == L"BackgroundFill" && object.try_as<wuxs::Rectangle>())
+    {
+        property = wuxs::Shape::FillProperty();
+        surface = Taskbar;
+    }
+    else if (name == L"BackgroundStroke" && object.try_as<wuxs::Rectangle>())
+        surface = Taskbar;
+    else if (name == L"AcrylicBorder" && object.try_as<wuxc::Border>())
+    {
+        property = wuxc::Border::BackgroundProperty();
+        surface = Start;
+    }
+    else if (name == L"AcrylicOverlay" && object.try_as<wuxc::Border>())
+        surface = Start;
+    else if (name == L"OverflowFlyoutBackgroundBorder" && object.try_as<wuxc::Border>())
+    {
+        property = wuxc::Border::BackgroundProperty();
+        surface = TrayOverflow;
+    }
+    else if ((name == L"NotificationCenterGrid" || name == L"CalendarCenterGrid") && object.try_as<wuxc::Panel>())
+    {
+        property = wuxc::Panel::BackgroundProperty();
+        surface = Notifications;
+    }
+    else
+        return;
+
     auto& state = State();
-    state.targets.push_back(Target{winrt::make_weak(element), isStroke});
+    state.targets.push_back(Target{winrt::make_weak(element), property, surface});
 
     if (!state.timer)
     {
@@ -317,6 +374,7 @@ static void Track(wuxs::Rectangle const& element, bool isStroke)
         });
         state.timer.Start();
     }
+    Refresh();
 }
 
 // ---- XAML diagnostics ---------------------------------------------------------------------------
@@ -337,20 +395,19 @@ struct Watcher : winrt::implements<Watcher, IVisualTreeServiceCallback2, winrt::
     {
         try
         {
-            if (mutation != Add || !element.Name || !element.Type ||
-                std::wstring_view(element.Type) != L"Windows.UI.Xaml.Shapes.Rectangle")
+            if (mutation != Add || !element.Name || !*element.Name)
                 return S_OK;
 
             std::wstring_view name(element.Name);
-            if (name != L"BackgroundFill" && name != L"BackgroundStroke")
+            if (name != L"BackgroundFill" && name != L"BackgroundStroke" && name != L"AcrylicBorder" &&
+                name != L"AcrylicOverlay" && name != L"OverflowFlyoutBackgroundBorder" &&
+                name != L"NotificationCenterGrid" && name != L"CalendarCenterGrid")
                 return S_OK;
 
             wf::IInspectable object;
             winrt::check_hresult(m_diagnostics->GetIInspectableFromHandle(
                 element.Handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(object))));
-
-            if (auto rectangle = object.try_as<wuxs::Rectangle>())
-                Track(rectangle, name == L"BackgroundStroke");
+            Track(name, object);
         }
         catch (...)
         {
@@ -380,11 +437,6 @@ struct Tap : winrt::implements<Tap, IObjectWithSite, winrt::non_agile>
             auto diagnostics = m_site.as<IXamlDiagnostics>();
             auto service = m_site.as<IVisualTreeService3>();
             auto watcher = winrt::make_self<Watcher>(diagnostics);
-
-            // Tells DeskFences that this Explorer already has the component.
-            wchar_t marker[64];
-            wsprintfW(marker, L"Local\\DeskFences.Taskbar.v1.%u", GetCurrentProcessId());
-            CreateMutexW(nullptr, FALSE, marker);
 
             // Subscribing from this thread can hang Explorer, so a separate one does it.
             struct Subscription
@@ -456,7 +508,7 @@ _Use_decl_annotations_ STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void
     }
 }
 
-// Timers and brushes live in Explorer, so the code stays loaded until Explorer closes.
+// Timers and brushes live in the host process, so the code stays loaded until it closes.
 __control_entrypoint(DllExport) STDAPI DllCanUnloadNow()
 {
     return S_FALSE;
