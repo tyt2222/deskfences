@@ -202,6 +202,8 @@ public partial class FenceWindow
 
         void Add(string header, bool enabled, Action action) => AddEntry(menu, header, enabled, action);
 
+        AddFavoriteEntry(menu, item);
+
         Add("Abrir no Terminal", true, () => ItemActions.OpenTerminal(item.Path));
         Add("Abrir no VS Code", vsCode != null, () => ItemActions.OpenInVsCode(vsCode!, paths));
         Add("Executar como administrador", runnable.Count > 0, () => runnable.ForEach(ItemActions.RunAsAdmin));

@@ -19,6 +19,9 @@ public class FenceConfig
     public bool Pinned { get; set; }
     public bool AutoHeight { get; set; }
     public SortOrder SortBy { get; set; }
+
+    /// <summary>Names of the folders marked as favourite.</summary>
+    public List<string> Favorites { get; set; } = new();
     public string Color { get; set; } = "#000000";
     public double Opacity { get; set; } = 0.4;
 

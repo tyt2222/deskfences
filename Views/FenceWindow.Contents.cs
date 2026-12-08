@@ -25,6 +25,7 @@ public partial class FenceWindow
 
         public string Name { get; }
         public string Path { get; }
+        public bool IsFavorite { get; init; }
         public ImageSource? Icon => _icon;
         public double IconSize => _iconSize;
 
@@ -88,7 +89,8 @@ public partial class FenceWindow
 
         return Sort(entries)
             .Take(MaxItems)
-            .Select(i => (new FenceItem(DisplayName(i), i.FullName), (i.FullName, SafeWriteTime(i))))
+            .Select(i => (new FenceItem(DisplayName(i), i.FullName) { IsFavorite = IsFavorite(i.FullName) },
+                (i.FullName, SafeWriteTime(i))))
             .ToList();
     }
 
@@ -115,10 +117,10 @@ public partial class FenceWindow
         }
     }
 
-    // Folders come first, as in Explorer.
+    // Favourites come first, then folders as in Explorer.
     private IEnumerable<FileSystemInfo> Sort(IEnumerable<FileSystemInfo> entries)
     {
-        var ordered = entries.OrderByDescending(i => i is DirectoryInfo);
+        var ordered = entries.OrderByDescending(i => IsFavorite(i.FullName)).ThenByDescending(i => i is DirectoryInfo);
         var byName = StringComparer.CurrentCultureIgnoreCase;
 
         return _config.SortBy switch

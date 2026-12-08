@@ -79,6 +79,7 @@ public partial class FenceWindow : Window
             _watcher.Changed += OnFolderChanged;
             _watcher.Deleted += OnFolderChanged;
             _watcher.Renamed += OnFolderChanged;
+            _watcher.Renamed += (_, e) => Dispatcher.BeginInvoke(() => FollowRename(e.OldFullPath, e.FullPath));
             _watcher.Error += (_, _) => OnFolderChanged(this, null!);
             _watcher.EnableRaisingEvents = true;
         }
@@ -290,6 +291,9 @@ public partial class FenceWindow : Window
     private void ApplyState()
     {
         var collapsed = IsShut;
+        // A fence opens again with nothing selected.
+        if (collapsed)
+            Items.UnselectAll();
         // Read first: changing MinHeight resizes the window, which stores the new height.
         var expandedHeight = _config.Height;
         var locked = _config.Collapsed || _config.Pinned;
