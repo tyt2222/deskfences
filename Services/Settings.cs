@@ -23,6 +23,12 @@ public class Settings
     public bool EffectOnTray { get; set; } = true;
     public bool EffectOnNotifications { get; set; } = true;
     public bool EffectOnSearch { get; set; } = true;
+    public bool AnimatedWallpaper { get; set; }
+    /// <summary>Picture being animated; null for the one that comes with the app.</summary>
+    public string? WallpaperImage { get; set; }
+    public int WallpaperIntensity { get; set; } = 50;
+    /// <summary>Speed of the animation, in percent.</summary>
+    public int WallpaperSpeed { get; set; } = 100;
 
     public void Save()
     {

@@ -66,6 +66,7 @@ public partial class App : Application
         _manager.Start();
         new IconGuard(_manager).Start();
         TaskbarEffects.Apply();
+        AnimatedWallpaper.Apply();
 
         CreateTrayIcon();
         SingleInstance.Listen(this, _manager.ShowSettings);
@@ -137,6 +138,14 @@ public partial class App : Application
         };
         menu.Items.Add(cursor);
         menu.Items.Add(animation);
+        var wallpaper = new Forms.ToolStripMenuItem("Papel de parede animado");
+        wallpaper.Click += (_, _) =>
+        {
+            settings.AnimatedWallpaper = !settings.AnimatedWallpaper;
+            settings.Save();
+            AnimatedWallpaper.Apply();
+        };
+        menu.Items.Add(wallpaper);
         // The options can also be changed from the fence menu.
         menu.Opening += (_, _) =>
         {
@@ -144,6 +153,7 @@ public partial class App : Application
             singleClick.Checked = settings.SingleClickOpen;
             cursor.Checked = settings.FolderCursor;
             animation.Checked = settings.FolderAnimation;
+            wallpaper.Checked = settings.AnimatedWallpaper;
         };
 
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -173,6 +183,7 @@ public partial class App : Application
         if (_manager != null)
         {
             TaskbarEffects.Restore();
+            AnimatedWallpaper.Stop();
             CrashLog.SessionEnded();
         }
         _tray?.Dispose();

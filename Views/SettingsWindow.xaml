@@ -82,6 +82,27 @@
             </StackPanel>
         </TabItem>
 
+        <TabItem Header="Papel de parede">
+            <StackPanel Margin="14">
+                <CheckBox x:Name="WallpaperBox" Content="Animar o papel de parede" Click="Wallpaper_Click" />
+                <TextBlock Foreground="Gray" TextWrapping="Wrap" Margin="20,-6,0,12"
+                           Text="Qualquer imagem se move como um líquido atrás dos ícones, com as cores vivas pulsando. Pausa quando uma janela cobre a tela, e o papel de parede do Windows volta ao desligar." />
+                <StackPanel x:Name="WallpaperPanel">
+                    <TextBlock x:Name="WallpaperImageText" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <Button Content="Escolher imagem..." Click="WallpaperChoose_Click" />
+                        <Button Content="Usar a padrão" Click="WallpaperDefault_Click" />
+                    </StackPanel>
+                    <TextBlock x:Name="WallpaperIntensityText" />
+                    <Slider x:Name="WallpaperIntensitySlider" Minimum="10" Maximum="100" TickFrequency="5"
+                            IsSnapToTickEnabled="True" Margin="0,2,0,10" ValueChanged="Wallpaper_SliderChanged" />
+                    <TextBlock x:Name="WallpaperSpeedText" />
+                    <Slider x:Name="WallpaperSpeedSlider" Minimum="25" Maximum="200" TickFrequency="25"
+                            IsSnapToTickEnabled="True" Margin="0,2,0,10" ValueChanged="Wallpaper_SliderChanged" />
+                </StackPanel>
+            </StackPanel>
+        </TabItem>
+
         <TabItem Header="Backup e registros">
             <DockPanel Margin="10">
                 <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"

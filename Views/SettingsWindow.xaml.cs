@@ -62,6 +62,10 @@ public partial class SettingsWindow : Window
         OnNotificationsBox.IsChecked = settings.EffectOnNotifications;
         OnSearchBox.IsChecked = settings.EffectOnSearch;
         ShowTaskbarOptions();
+        WallpaperBox.IsChecked = settings.AnimatedWallpaper;
+        WallpaperIntensitySlider.Value = settings.WallpaperIntensity;
+        WallpaperSpeedSlider.Value = settings.WallpaperSpeed;
+        ShowWallpaperOptions();
 
         var selected = Selected;
         var fences = _manager.Fences.ToList();
@@ -170,6 +174,61 @@ public partial class SettingsWindow : Window
         Settings.Current.Save();
         TaskbarEffects.Apply();
         ShowTaskbarOptions();
+    }
+
+    private void ShowWallpaperOptions()
+    {
+        var settings = Settings.Current;
+        WallpaperPanel.IsEnabled = settings.AnimatedWallpaper;
+        WallpaperImageText.Text = "Imagem: " +
+            (settings.WallpaperImage is { } image ? Path.GetFileName(image) : "padrão do DeskFences");
+        WallpaperIntensityText.Text = $"Intensidade do movimento: {settings.WallpaperIntensity}%";
+        WallpaperSpeedText.Text = $"Velocidade: {settings.WallpaperSpeed}%";
+    }
+
+    private void Wallpaper_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.Current.AnimatedWallpaper = WallpaperBox.IsChecked == true;
+        ApplyWallpaper();
+    }
+
+    private void WallpaperChoose_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Escolha a imagem",
+            Filter = "Imagens|*.jpg;*.jpeg;*.png;*.bmp"
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        Settings.Current.WallpaperImage = dialog.FileName;
+        ApplyWallpaper();
+    }
+
+    private void WallpaperDefault_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.Current.WallpaperImage = null;
+        ApplyWallpaper();
+    }
+
+    private void Wallpaper_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading)
+            return;
+
+        Settings.Current.WallpaperIntensity = (int)WallpaperIntensitySlider.Value;
+        Settings.Current.WallpaperSpeed = (int)WallpaperSpeedSlider.Value;
+        Settings.Current.Save();
+        AnimatedWallpaper.Update();
+        ShowWallpaperOptions();
+    }
+
+    private void ApplyWallpaper()
+    {
+        Settings.Current.Save();
+        AnimatedWallpaper.Apply();
+        ShowWallpaperOptions();
     }
 
     private void HideTray_Click(object sender, RoutedEventArgs e)

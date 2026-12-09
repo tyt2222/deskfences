@@ -8,6 +8,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>1.4.0</Version>
     <!-- Only the messages of the languages used, which makes the app smaller. -->
     <SatelliteResourceLanguages>pt-BR;en</SatelliteResourceLanguages>
@@ -20,6 +21,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\app.ico" LogicalName="app.ico" />
+    <EmbeddedResource Include="Assets\wallpaper.jpg" LogicalName="wallpaper.jpg" />
   </ItemGroup>
 
   <!-- Crash report tools, carried by the single file build so the installer can place them next to the app. -->
