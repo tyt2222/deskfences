@@ -22,6 +22,7 @@ public static class AnimatedWallpaper
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WS_EX_LAYERED = 0x80000;
     private const long WS_EX_NOREDIRECTIONBITMAP = 0x200000;
+    private const int DWMWA_CLOAKED = 14;
     private const uint LWA_ALPHA = 0x2;
 
     // The movement repeats exactly after this many seconds, so the clock can start over.
@@ -42,10 +43,15 @@ public static class AnimatedWallpaper
     private static double _time;
     private static long _lastTick;
     private static long _nextCheck;
+    private static long _nextCoverCheck;
 
-    private sealed record Surface(IntPtr Frame, HwndSource Window, System.Drawing.Rectangle Screen,
-        LiquidEffect Effect)
+    private sealed class Surface(IntPtr frame, HwndSource window, System.Drawing.Rectangle screen,
+        LiquidEffect effect)
     {
+        public IntPtr Frame => frame;
+        public HwndSource Window => window;
+        public System.Drawing.Rectangle Screen => screen;
+        public LiquidEffect Effect => effect;
         public bool Covered { get; set; }
     }
 
@@ -172,6 +178,17 @@ public static class AnimatedWallpaper
             Check();
         }
 
+        // Often enough that the movement is back as soon as the desktop shows up.
+        if (now >= _nextCoverCheck)
+        {
+            _nextCoverCheck = now + 150;
+            CheckCovered();
+        }
+
+        // The clock stops with the picture, so it goes on from the same frame instead of jumping.
+        if (Surfaces.All(s => s.Covered))
+            return;
+
         _time = (_time + elapsed * Math.Clamp(Settings.Current.WallpaperSpeed, 0, 200) / 100.0) % Loop;
         foreach (var surface in Surfaces)
         {
@@ -198,22 +215,47 @@ public static class AnimatedWallpaper
                 Timer.Stop();
             }
         }
+    }
 
-        var foreground = GetForegroundWindow();
+    // A screen is hidden when any window on it is maximized or fills it, whether or not it has the focus.
+    private static void CheckCovered()
+    {
+        var covered = new HashSet<Surface>();
         var name = new System.Text.StringBuilder(64);
-        GetClassName(foreground, name, name.Capacity);
-        var isDesktop = name.ToString() is "Progman" or "WorkerW";
-        var hides = NativeMethods.GetWindowRect(foreground, out var area) && !isDesktop;
+        EnumWindows((window, _) =>
+        {
+            if (!IsWindowVisible(window) || IsIconic(window))
+                return true;
+
+            // Overlays and panels such as the Alt+Tab list let the desktop be seen.
+            var style = NativeMethods.GetWindowLongPtr(window, NativeMethods.GWL_EXSTYLE).ToInt64();
+            if ((style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0)
+                return true;
+
+            // Windows keeps some windows "visible" without showing them, as on other virtual desktops.
+            if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, out var cloaked, sizeof(int)) == 0 && cloaked != 0)
+                return true;
+
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() is "Progman" or "WorkerW" or "XamlExplorerHostIslandWindow" ||
+                !NativeMethods.GetWindowRect(window, out var area))
+                return true;
+
+            var zoomed = IsZoomed(window);
+            foreach (var surface in Surfaces)
+            {
+                var screen = surface.Screen;
+                var fills = area.Left <= screen.Left && area.Top <= screen.Top &&
+                            area.Right >= screen.Right && area.Bottom >= screen.Bottom;
+                if (fills || (zoomed && Forms.Screen.FromHandle(window).Bounds == screen))
+                    covered.Add(surface);
+            }
+
+            return covered.Count < Surfaces.Count;
+        }, IntPtr.Zero);
 
         foreach (var surface in Surfaces)
-        {
-            var screen = surface.Screen;
-            var fullScreen = area.Left <= screen.Left && area.Top <= screen.Top &&
-                             area.Right >= screen.Right && area.Bottom >= screen.Bottom;
-            var maximized = IsZoomed(foreground) &&
-                            Forms.Screen.FromHandle(foreground).Bounds == screen;
-            surface.Covered = hides && (fullScreen || maximized);
-        }
+            surface.Covered = covered.Contains(surface);
     }
 
     private static string Screens() =>
@@ -288,7 +330,13 @@ public static class AnimatedWallpaper
     private static extern bool SetLayeredWindowAttributes(IntPtr window, uint key, byte alpha, uint flags);
 
     [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
